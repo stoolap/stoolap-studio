@@ -59,6 +59,33 @@ export function safeErrorMessage(e: unknown, fallback: string): string {
 }
 
 /**
+ * Whitespace as Stoolap's lexer reads it: Unicode White_Space, Rust's
+ * char::is_whitespace. JavaScript's trim() and \s differ: they lack U+0085
+ * (NEL), which the engine skips, and take U+FEFF (byte order mark), which
+ * the engine refuses. Every check that trims or splits SQL uses these.
+ */
+const SPACE = "\\p{White_Space}";
+const EDGE_SPACE = new RegExp(`^${SPACE}+|${SPACE}+$`, "gu");
+const LEADING_SPACE = new RegExp(`^${SPACE}+`, "u");
+const SPACES = new RegExp(`${SPACE}+`, "u");
+const EXPLAIN_ANALYZE = new RegExp(`^EXPLAIN${SPACE}+ANALYZE\\b`, "iu");
+
+/** `sql` without the whitespace the engine skips at either end */
+export function trimSql(sql: string): string {
+  return sql.replace(EDGE_SPACE, "");
+}
+
+/** `sql` without the whitespace the engine skips at its start */
+export function trimSqlStart(sql: string): string {
+  return sql.replace(LEADING_SPACE, "");
+}
+
+/** The words of `sql`, split where the engine sees whitespace */
+export function sqlWords(sql: string): string[] {
+  return trimSql(sql).split(SPACES);
+}
+
+/**
  * Split SQL on semicolons, reading quotes and comments the way Stoolap's
  * lexer does: in '...' a backslash escapes the next character (and '' is a
  * quote); "..." and `...` are names, closed only by their quote (doubled to
@@ -70,7 +97,7 @@ export function splitStatements(sql: string): string[] {
   let start = 0;
   let i = 0;
   const push = (end: number) => {
-    const s = sql.slice(start, end).trim();
+    const s = trimSql(sql.slice(start, end));
     if (s) statements.push(s);
   };
   while (i < sql.length) {
@@ -114,17 +141,16 @@ export function splitStatements(sql: string): string[] {
  * changed the schema, so the sidebar isn't reloaded after it.
  */
 export function isSingleReadOnly(sql: string): boolean {
-  const stmts = splitStatements(sql).filter((s) => stripComments(s).trim());
+  const stmts = splitStatements(sql).filter((s) => trimSql(stripComments(s)));
   if (stmts.length !== 1) return false;
   // Keywords inside strings, quoted names and comments don't count. One
   // pass, so a quote inside a name is never taken for a string's start
-  const code = stmts[0]
-    .replace(QUOTED_OR_COMMENT, (_, quoted?: string) => (quoted ? quoted[0].repeat(2) : " "))
-    .trim()
-    .toUpperCase();
-  const first = code.split(/\s+/)[0];
+  const code = trimSql(
+    stmts[0].replace(QUOTED_OR_COMMENT, (_, quoted?: string) => (quoted ? quoted[0].repeat(2) : " ")),
+  ).toUpperCase();
+  const first = sqlWords(code)[0];
   if (!["SELECT", "WITH", "SHOW", "DESCRIBE", "DESC", "EXPLAIN"].includes(first)) return false;
-  if (/^EXPLAIN\s+ANALYZE\b/.test(code)) return false;
+  if (EXPLAIN_ANALYZE.test(code)) return false;
   return !/\b(INSERT|UPDATE|DELETE|MERGE|RETURNING|CREATE|DROP|ALTER|TRUNCATE)\b/.test(code);
 }
 
@@ -140,13 +166,13 @@ export function hasReturning(sql: string): boolean {
  */
 export function explainKind(sql: string): "read" | "write" | undefined {
   if (!isExplain(sql)) return undefined;
-  const code = sql.replace(QUOTED_OR_COMMENT, (_, quoted?: string) => (quoted ? quoted[0].repeat(2) : " ")).trim();
-  return /^EXPLAIN\s+ANALYZE\b/i.test(code) && /\b(INSERT|UPDATE|DELETE|MERGE)\b/i.test(code) ? "write" : "read";
+  const code = trimSql(sql.replace(QUOTED_OR_COMMENT, (_, quoted?: string) => (quoted ? quoted[0].repeat(2) : " ")));
+  return EXPLAIN_ANALYZE.test(code) && /\b(INSERT|UPDATE|DELETE|MERGE)\b/i.test(code) ? "write" : "read";
 }
 
 /** True when `sql` is an EXPLAIN (or EXPLAIN ANALYZE), comments before it aside. */
 export function isExplain(sql: string): boolean {
-  return /^EXPLAIN\b/i.test(stripComments(sql).trimStart());
+  return /^EXPLAIN\b/i.test(trimSqlStart(stripComments(sql)));
 }
 
 /**
@@ -155,7 +181,7 @@ export function isExplain(sql: string): boolean {
  */
 export function explainAll(sql: string): string {
   return splitStatements(sql)
-    .filter((s) => stripComments(s).trim())
+    .filter((s) => trimSql(stripComments(s)))
     .map((s) => (isExplain(s) ? s : `EXPLAIN ${s}`))
     .join(";\n");
 }

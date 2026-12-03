@@ -84,6 +84,46 @@ describe("a script", () => {
     expect((await run("SELECT id FROM t ORDER BY id")).rows).toEqual([[1]]);
   });
 
+  // U+0085 (NEL) is whitespace to the engine; U+FEFF (byte order mark) is not
+  it("runs a query that starts with NEL as a query", async () => {
+    expect((await run("\u0085SELECT 1 AS a")).rows).toEqual([[1]]);
+  });
+
+  it("follows a BEGIN and ROLLBACK that start with NEL", async () => {
+    await run("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+    await run("\u0085BEGIN");
+    expect(open()).toBe(true);
+    await run("INSERT INTO t VALUES (1)");
+    await run("\u0085ROLLBACK");
+    expect(open()).toBe(false);
+    expect((await run("SELECT COUNT(*) FROM t")).rows).toEqual([[0]]);
+  });
+
+  it("wraps a write that starts with NEL in the script's transaction", async () => {
+    await run("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+    const out = await run("\u0085INSERT INTO t VALUES (1); SELECT * FROM nope");
+    expect(out.error).toMatch(/rolled back\.$/);
+    expect((await run("SELECT COUNT(*) FROM t")).rows).toEqual([[0]]);
+  });
+
+  it("sees a script's own BEGIN after NEL and adds no transaction of its own", async () => {
+    await run("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+    // Its BEGIN stays open for the user to end; no wrapper commits it
+    const out = await run("\u0085BEGIN; INSERT INTO t VALUES (1)");
+    expect(out.error).toBeUndefined();
+    expect(open()).toBe(true);
+    await run("ROLLBACK");
+    expect((await run("SELECT COUNT(*) FROM t")).rows).toEqual([[0]]);
+  });
+
+  it("names DDL whose words are split by NEL", async () => {
+    expect((await run("\u0085CREATE\u0085TABLE t (id INTEGER PRIMARY KEY)")).ddl).toBe("CREATE TABLE");
+  });
+
+  it("leaves a byte order mark for the engine to refuse", async () => {
+    expect(await fails("﻿SELECT 1")).toMatch(/unrecognized character/);
+  });
+
   it("keeps the transaction on ROLLBACK TO a savepoint", async () => {
     await run("CREATE TABLE t (id INTEGER PRIMARY KEY)");
     for (const stmt of ["BEGIN", "SAVEPOINT s1", "ROLLBACK TRANSACTION TO SAVEPOINT s1"]) await run(stmt);

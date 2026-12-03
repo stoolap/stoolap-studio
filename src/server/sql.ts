@@ -1,7 +1,10 @@
 // Reading statements as Stoolap Desktop's sql_utils.rs does. Desktop reads
 // them with the engine's own lexer; here strings, quoted names and comments
 // are matched with the engine's rules (the same ones lib/sql-utils.ts
-// splits by, checked against the engine in sql.test.ts).
+// splits by, checked against the engine in sql.test.ts). Whitespace is the
+// engine's too: trimSql, trimSqlStart and sqlWords from lib/sql-utils.ts.
+
+import { sqlWords, trimSql, trimSqlStart } from "@/lib/sql-utils";
 
 /** A string, quoted name (group 1) or comment, read as the engine reads them */
 const QUOTED_OR_COMMENT =
@@ -9,16 +12,13 @@ const QUOTED_OR_COMMENT =
 
 /** Strip comments; each becomes a space, so `SELECT/*x*\/1` stays two words. */
 export function stripComments(sql: string): string {
-  return sql.replace(QUOTED_OR_COMMENT, (_, quoted?: string) => quoted ?? " ").trim();
+  return trimSql(sql.replace(QUOTED_OR_COMMENT, (_, quoted?: string) => quoted ?? " "));
 }
 
 /** The statement with strings and quoted names emptied and comments gone:
  *  what is left are its words and punctuation */
 function code(sql: string): string {
-  return sql
-    .replace(QUOTED_OR_COMMENT, (_, quoted?: string) => (quoted ? quoted[0].repeat(2) : " "))
-    .trim()
-    .toUpperCase();
+  return trimSql(sql.replace(QUOTED_OR_COMMENT, (_, quoted?: string) => (quoted ? quoted[0].repeat(2) : " "))).toUpperCase();
 }
 
 export type StatementType = "query" | "ddl" | "dml";
@@ -26,7 +26,7 @@ export type StatementType = "query" | "ddl" | "dml";
 const DML = ["INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE"];
 
 export function classifyStatement(sql: string): StatementType {
-  const upper = sql.trimStart().toUpperCase();
+  const upper = trimSqlStart(sql).toUpperCase();
   if (
     upper.startsWith("SELECT") ||
     upper.startsWith("SHOW") ||
@@ -57,7 +57,7 @@ export function classifyStatement(sql: string): StatementType {
 /** True when the statement changes rows, whatever it returns: an INSERT
  *  with RETURNING runs as a query but still needs a script's transaction. */
 export function modifiesData(sql: string): boolean {
-  const upper = sql.trimStart().toUpperCase();
+  const upper = trimSqlStart(sql).toUpperCase();
   if (upper.startsWith("WITH")) return classifyWithBody(sql) === "dml";
   return DML.some((k) => upper.startsWith(k));
 }
@@ -83,7 +83,7 @@ function classifyWithBody(sql: string): StatementType {
 
 /** BEGIN, COMMIT, ROLLBACK (to a savepoint or not), or neither */
 export function transactionControl(sql: string): "begin" | "commit" | "rollback" | "rollbackTo" | null {
-  const words = code(sql).split(/\s+/);
+  const words = sqlWords(code(sql));
   if (words[0] === "BEGIN" || (words[0] === "START" && words[1] === "TRANSACTION")) return "begin";
   if (words[0] === "COMMIT" || words[0] === "END") return "commit";
   if (words[0] === "ROLLBACK") return words.includes("TO") ? "rollbackTo" : "rollback";

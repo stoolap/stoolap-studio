@@ -1,6 +1,6 @@
 import type { Database } from "@stoolap/node";
 import type { ColumnInfo, FilterCondition, ForeignKeyInfo, IndexInfo } from "@/lib/types";
-import { splitStatements } from "@/lib/sql-utils";
+import { splitStatements, sqlWords, trimSqlStart } from "@/lib/sql-utils";
 import { dbManager, executeOn, queryOn, type Exec, type Rows } from "./db-manager";
 import { classifyStatement, modifiesData, stripComments, transactionControl } from "./sql";
 import { sqlLiteral } from "./values";
@@ -55,7 +55,7 @@ async function executeSingle(db: Database, stmt: string): Promise<StatementResul
     }
     case "ddl": {
       await executeOn(db, stmt);
-      const ddl = stmt.trim().split(/\s+/).slice(0, 2).join(" ").toUpperCase();
+      const ddl = sqlWords(stmt).slice(0, 2).join(" ").toUpperCase();
       return { ddl, time: elapsed(start) };
     }
     default: {
@@ -93,7 +93,7 @@ async function runScript(connId: string, sql: string) {
 
   const start = performance.now();
   const hasExplicitTxn = statements.some((s) =>
-    /^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT)/i.test(s.trimStart()),
+    /^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT)/i.test(trimSqlStart(s)),
   );
   // Inside a transaction the user opened, the script joins it instead
   const hasDml = !hasExplicitTxn && !inTransaction.value && statements.some(modifiesData);
