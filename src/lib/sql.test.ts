@@ -62,6 +62,34 @@ describe("splitStatements", () => {
   });
 });
 
+describe("whitespace as the engine reads it", () => {
+  // U+0085 (NEL) is a space to the engine's lexer, U+FEFF (byte order mark) is not
+  const NEL = "\u0085";
+  const BOM = "﻿";
+
+  it("splitStatements trims NEL after a semicolon and keeps a byte order mark", () => {
+    expect(splitStatements(`SELECT 1;${NEL}SELECT 2${NEL}`)).toEqual(["SELECT 1", "SELECT 2"]);
+    expect(splitStatements(`SELECT 1;${BOM}SELECT 2`)).toEqual(["SELECT 1", `${BOM}SELECT 2`]);
+  });
+
+  it("isSingleReadOnly reads words split by NEL", () => {
+    expect(isSingleReadOnly(`${NEL}SELECT 1`)).toBe(true);
+    expect(isSingleReadOnly(`EXPLAIN${NEL}SELECT 1`)).toBe(true);
+    expect(isSingleReadOnly(`EXPLAIN${NEL}ANALYZE${NEL}SELECT 1`)).toBe(false);
+  });
+
+  it("explainKind sees NEL between EXPLAIN and ANALYZE", () => {
+    expect(explainKind(`EXPLAIN${NEL}ANALYZE UPDATE t SET v = 1`)).toBe("write");
+    expect(explainKind(`${NEL}EXPLAIN SELECT 1`)).toBe("read");
+  });
+
+  it("isExplain and explainAll read past a leading NEL", () => {
+    expect(isExplain(`${NEL}EXPLAIN SELECT 1`)).toBe(true);
+    expect(isExplain(`${BOM}EXPLAIN SELECT 1`)).toBe(false);
+    expect(explainAll(`${NEL}EXPLAIN SELECT 1;${NEL}SELECT 2`)).toBe("EXPLAIN SELECT 1;\nEXPLAIN SELECT 2");
+  });
+});
+
 describe("quoting", () => {
   it("doubles embedded quotes", () => {
     expect(quoteId('a"b')).toBe('"a""b"');
