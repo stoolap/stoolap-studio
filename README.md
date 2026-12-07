@@ -94,6 +94,10 @@ npm run build
 npm start
 ```
 
+### Upgrading from 0.5.1
+
+Stoolap 0.5.2 moves a database to a new file layout the first time it opens it, and Stoolap 0.5.1 or earlier, and so Stoolap Studio 0.5.1, can't open it after that. Copy the database directory before you open it with this release if you may need to go back.
+
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
