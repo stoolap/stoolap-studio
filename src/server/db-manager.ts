@@ -34,10 +34,20 @@ export const DEFAULT_QUERY_TIMEOUT_MS = 5 * 60 * 1000;
 
 const elapsed = (start: number) => Math.round((performance.now() - start) * 100) / 100;
 
+/** Added to a write conflict: the engine's text doesn't say it can be retried */
+const RETRY = " Another transaction is writing the same rows: run it again after that transaction ends.";
+
+function withRetry(e: unknown): unknown {
+  if (!(e instanceof Error) || !e.message.startsWith("write conflict:")) return e;
+  return new Error(`${e.message.replace(/\.?\s*$/, ".")}${RETRY}`);
+}
+
 /** A query's result, its cells as the UI reads them */
 export async function queryOn(db: Database, sql: string, params?: unknown[]): Promise<Rows> {
   const start = performance.now();
-  const result = await db.queryRaw(sql, params?.length ? params : undefined);
+  const result = await db.queryRaw(sql, params?.length ? params : undefined).catch((e) => {
+    throw withRetry(e);
+  });
   return {
     columns: result.columns,
     rows: result.rows.map((row) => row.map(toCell)),
@@ -47,7 +57,9 @@ export async function queryOn(db: Database, sql: string, params?: unknown[]): Pr
 
 export async function executeOn(db: Database, sql: string, params?: unknown[]): Promise<Exec> {
   const start = performance.now();
-  const { changes } = await db.execute(sql, params?.length ? params : undefined);
+  const { changes } = await db.execute(sql, params?.length ? params : undefined).catch((e) => {
+    throw withRetry(e);
+  });
   return { changes, time: elapsed(start) };
 }
 

@@ -1,6 +1,6 @@
 # Stoolap Studio
 
-A visual database management studio for [Stoolap](https://github.com/stoolap/stoolap), built with Next.js. The Stoolap engine runs in-process on the Next.js server through the [@stoolap/node](https://www.npmjs.com/package/@stoolap/node) native driver, so there is no separate database server to run. Stoolap Studio 0.5.1 works with Stoolap 0.5.1 (`@stoolap/node` 0.5.1). Its interface is [Stoolap Desktop](https://github.com/stoolap/stoolap-desktop)'s, in the browser.
+A visual database management studio for [Stoolap](https://github.com/stoolap/stoolap), built with Next.js. The Stoolap engine runs in-process on the Next.js server through the [@stoolap/node](https://www.npmjs.com/package/@stoolap/node) native driver, so there is no separate database server to run. Stoolap Studio 0.5.2 works with Stoolap 0.5.2 (`@stoolap/node` 0.5.2). Its interface is [Stoolap Desktop](https://github.com/stoolap/stoolap-desktop)'s, in the browser.
 
 ## Features
 
@@ -93,6 +93,10 @@ Open [http://localhost:3000](http://localhost:3000).
 npm run build
 npm start
 ```
+
+### Upgrading from 0.5.1
+
+Stoolap 0.5.2 moves a database to a new file layout the first time it opens it, and Stoolap 0.5.1 or earlier, and so Stoolap Studio 0.5.1, can't open it after that. Copy the database directory before you open it with this release if you may need to go back.
 
 ## Keyboard Shortcuts
 

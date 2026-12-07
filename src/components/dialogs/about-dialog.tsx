@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import * as native from "@/lib/native";
 
 /**
- * `SELECT VERSION()` returns "stoolap 0.5.1 (commit: <sha>, built: <time>)".
+ * `SELECT VERSION()` returns "stoolap 0.5.2 (commit: <sha>, built: <time>)".
  * A build from a registry reports "commit: unknown", so the commit is shown
  * only when it is a real hash.
  */

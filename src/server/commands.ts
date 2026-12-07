@@ -24,8 +24,14 @@ const SCRIPT_ROLLED_BACK = " Nothing this script did was kept: it ran in a trans
 const BEGUN_ROLLED_BACK = " The transaction the script began was rolled back.";
 /** Added to an error that leaves the user's own transaction open */
 const STILL_OPEN = " The transaction is still open: run COMMIT or ROLLBACK to end it.";
+/** Added to the error of a COMMIT the engine refused, which rolled the transaction back */
+const COMMIT_ROLLED_BACK = " The transaction was rolled back: nothing it did was kept.";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** A COMMIT that parsed and failed: the engine has rolled the transaction back */
+const refusedCommit = (stmt: string, error: string) =>
+  transactionControl(stmt) === "commit" && !/^parse error/i.test(error);
 
 /** An engine error as a sentence, so what is added after it reads apart */
 function sentence(e: string): string {
@@ -87,7 +93,9 @@ async function runScript(connId: string, sql: string) {
       return result;
     } catch (e) {
       noteTransaction(inTransaction, statements[0], message(e));
-      throw new Error(inTransaction.value ? `${sentence(message(e))}${STILL_OPEN}` : message(e));
+      if (inTransaction.value) throw new Error(`${sentence(message(e))}${STILL_OPEN}`);
+      if (refusedCommit(statements[0], message(e))) throw new Error(`${sentence(message(e))}${COMMIT_ROLLED_BACK}`);
+      throw new Error(message(e));
     }
   }
 
@@ -123,7 +131,8 @@ async function runScript(connId: string, sql: string) {
         const left = total - (i + 1);
         const unrun =
           left === 0 ? "" : left === 1 ? " The statement after it did not run." : ` The ${left} statements after it did not run.`;
-        error = `Statement ${i + 1} of ${total}: ${sentence(message(e))}${unrun}`;
+        const commit = refusedCommit(stmt, message(e)) ? COMMIT_ROLLED_BACK : "";
+        error = `Statement ${i + 1} of ${total}: ${sentence(message(e))}${commit}${unrun}`;
         failed = stmt;
         notRun = statements.slice(i + 1);
         break;
@@ -133,7 +142,14 @@ async function runScript(connId: string, sql: string) {
     const time = elapsed(start);
 
     if (error === null) {
-      if (hasDml) await executeOn(db, "COMMIT");
+      if (hasDml) {
+        try {
+          await executeOn(db, "COMMIT");
+        } catch (e) {
+          // The engine rolled it back; the results shown would be of rows not kept
+          throw new Error(`${sentence(message(e))}${SCRIPT_ROLLED_BACK}`);
+        }
+      }
       return { results, time };
     }
     // Say what became of the transaction, and never leave one the user
