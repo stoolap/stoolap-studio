@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, parseForeignKeys } from "./commands";
 import { dbManager, executeOn } from "./db-manager";
 
@@ -77,11 +77,65 @@ describe("a script", () => {
     // Another session takes the same key first, so the COMMIT conflicts
     const other = await dbManager.session(dbManager.getDb(id));
     await executeOn(other, "INSERT INTO t VALUES (1)");
-    await fails("COMMIT");
+    // The engine rolled the transaction back, and the error says so
+    expect(await fails("COMMIT")).toMatch(/^primary key .*\. The transaction was rolled back: nothing it did was kept\.$/);
     await other.close();
     // No transaction is open now, so a failing script rolls itself back
     expect(typeof (await run("INSERT INTO t VALUES (2); SELECT * FROM nope")).error).toBe("string");
     expect((await run("SELECT id FROM t ORDER BY id")).rows).toEqual([[1]]);
+  });
+
+  it("says a refused COMMIT in a script rolled the transaction back", async () => {
+    await run("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+    await run("BEGIN");
+    await run("INSERT INTO t VALUES (1)");
+    const other = await dbManager.session(dbManager.getDb(id));
+    await executeOn(other, "INSERT INTO t VALUES (1)");
+    const out = await run("INSERT INTO t VALUES (2); COMMIT");
+    await other.close();
+    expect(out.error).toMatch(/^Statement 2 of 2: primary key .*\. The transaction was rolled back: nothing it did was kept\.$/);
+    expect(open()).toBe(false);
+  });
+
+  it("says a script whose own COMMIT is refused kept nothing", async () => {
+    await run("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+    const other = await dbManager.session(dbManager.getDb(id));
+    await executeOn(other, "BEGIN");
+    await executeOn(other, "INSERT INTO t VALUES (1)");
+    // The other session commits the same key just before the script's COMMIT
+    const session = dbManager.session.bind(dbManager);
+    vi.spyOn(dbManager, "session").mockImplementationOnce(async (db) => {
+      const s = await session(db);
+      const execute = s.execute.bind(s);
+      s.execute = (async (sql: string, params?: unknown[]) => {
+        if (sql === "COMMIT") await executeOn(other, "COMMIT");
+        return execute(sql, params as never);
+      }) as typeof s.execute;
+      return s;
+    });
+    const error = await fails("INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)");
+    await other.close();
+    expect(error).toMatch(/^primary key .*\. Nothing this script did was kept: it ran in a transaction that was rolled back\.$/);
+    expect((await run("SELECT id FROM t")).rows).toEqual([[1]]);
+  });
+
+  it("says a write conflict can be run again", async () => {
+    await run("CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER)");
+    await run("INSERT INTO t VALUES (1, 0)");
+    const other = await dbManager.session(dbManager.getDb(id));
+    await executeOn(other, "BEGIN");
+    await executeOn(other, "UPDATE t SET v = 1 WHERE id = 1");
+    const again = /^write conflict: .*\. Another transaction is writing the same rows: run it again after that transaction ends\./;
+    expect(await fails("UPDATE t SET v = 2 WHERE id = 1")).toMatch(again);
+    expect(await fails("UPDATE t SET v = 2 WHERE id = 1; SELECT 1")).toMatch(
+      /^Statement 1 of 2: write conflict: .*run it again after that transaction ends\. The statement after/,
+    );
+    await expect(
+      commands.db_update_row({ connId: id, table: "t", updates: { v: 2 }, pkColumn: "id", pkValue: 1 }),
+    ).rejects.toThrow(again);
+    await executeOn(other, "ROLLBACK");
+    await other.close();
+    expect((await run("UPDATE t SET v = 2 WHERE id = 1")).changes).toBe(1);
   });
 
   // U+0085 (NEL) is whitespace to the engine; U+FEFF (byte order mark) is not
