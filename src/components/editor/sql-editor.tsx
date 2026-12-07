@@ -40,6 +40,7 @@ export const StoolapDialect = SQLDialect.define({
     // String functions
     "length upper lower trim ltrim rtrim substr substring replace concat " +
     "starts_with ends_with contains char_length position lpad rpad repeat reverse left right " +
+    "regexp_replace " +
     // Math functions
     "abs ceil ceiling floor round power sqrt mod sign " +
     "ln log log2 log10 exp pi degrees radians " +
@@ -57,6 +58,7 @@ export const StoolapDialect = SQLDialect.define({
     // JSON functions
     "json_extract json_type json_valid json_array_length json_keys " +
     "json_object json_array json_set json_remove json_contains " +
+    "json_insert json_replace json_each " +
     // Vector functions
     "vec_distance_l2 vec_distance_cosine vec_distance_ip " +
     "vec_dims vec_norm vec_to_text embed " +
